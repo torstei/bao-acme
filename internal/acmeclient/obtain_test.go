@@ -6,11 +6,13 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-acme/lego/v5/acme"
 	"github.com/torstei/bao-acme/internal/acmetest"
 	"github.com/torstei/bao-acme/internal/cert"
 	"github.com/torstei/bao-acme/internal/dnsprovider"
@@ -227,6 +229,33 @@ func TestRefusedReplacesIsOrderedAgainWithout(t *testing.T) {
 				t.Errorf("renewal = %v, refusal reported %v, orders %d; want no second order", err, refused, e.pebble.OrdersPlaced())
 			}
 		})
+	}
+}
+
+// TestRateLimitIsReportedAtOnce: an issuance holds up all others, so it must
+// not sit out the CA's Retry-After, and the error must say what happened.
+func TestRateLimitIsReportedAtOnce(t *testing.T) {
+	e := newIssuanceEnvWith(t, acmetest.Options{RateLimitOrders: time.Hour})
+	p, err := e.provider(t).Build(dnsprovider.Settings{
+		"nameserver": e.dns.Addr, "tsig_key": tsigName, "tsig_secret": tsigSecret,
+	}, dnsprovider.Common{PropagationTimeout: 10 * time.Second, PollingInterval: 100 * time.Millisecond}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := cert.GenerateKey("ecdsa-p256")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	_, err = Obtain(ctx, e.account, p, Order{Names: []string{"www.example.test"}, Key: key})
+
+	var limited *acme.RateLimitedError
+	if !errors.As(err, &limited) {
+		t.Fatalf("err = %v, want a rate limit", err)
+	}
+	if limited.HTTPStatus != http.StatusTooManyRequests || limited.ProblemDetails.RetryAfter != time.Hour {
+		t.Errorf("status %d, Retry-After %v; want 429 and 1h", limited.HTTPStatus, limited.ProblemDetails.RetryAfter)
+	}
+	if n := e.pebble.OrdersLimited(); n != 1 {
+		t.Errorf("orders sent = %d, want 1", n)
 	}
 }
 

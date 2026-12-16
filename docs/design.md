@@ -648,6 +648,12 @@ for a definition that changed in the meantime is discarded. When renewals keep f
 `status` show how close the current certificate is to expiry, so monitoring needs no access to the
 engine's internals.
 
+6.5.1. The engine does not wait out the CA. lego would send a request answered with a rate limit or
+a server error up to 20 times, waiting as long as `Retry-After` says, while every other issuance
+waits for the DNS client. Such an answer fails the attempt at once instead, with the CA's reason in
+the error, and the next attempt follows the schedule above. While an order or a challenge is being
+processed, the CA's `Retry-After` is followed for at most 10 seconds at a time.
+
 6.6. **While sealed, nothing renews.** The renewal window has to be long enough to survive an outage
 of the cluster. Expiry monitoring through `status` covers that.
 

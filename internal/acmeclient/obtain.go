@@ -199,7 +199,7 @@ func refusedOrder(err error, newOrderURL string) bool {
 }
 
 func newOrderURL(a *Account) (string, error) {
-	core, err := api.New(a.Network.HTTPClient(a.CABundle), userAgent, a.DirectoryURL, a.AccountURL, a.Key)
+	core, err := api.New(acmeHTTPClient(a), userAgent, a.DirectoryURL, a.AccountURL, a.Key)
 	if err != nil {
 		return "", fmt.Errorf("ACME directory %s: %w", a.DirectoryURL, err)
 	}
@@ -234,7 +234,7 @@ type OrderState struct {
 // FetchOrder reads an order this account created and, once it is valid,
 // downloads its certificate.
 func FetchOrder(ctx context.Context, a *Account, orderURL string) (*OrderState, error) {
-	core, err := api.New(a.Network.HTTPClient(a.CABundle), userAgent, a.DirectoryURL, a.AccountURL, a.Key)
+	core, err := api.New(acmeHTTPClient(a), userAgent, a.DirectoryURL, a.AccountURL, a.Key)
 	if err != nil {
 		return nil, fmt.Errorf("ACME directory %s: %w", a.DirectoryURL, err)
 	}

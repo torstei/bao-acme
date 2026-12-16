@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/letsencrypt/pebble/v2/ca"
 	"github.com/letsencrypt/pebble/v2/db"
@@ -41,6 +42,9 @@ type Options struct {
 	// certificate it replaces with a problem of this type, such as
 	// "urn:ietf:params:acme:error:serverInternal".
 	RefuseReplaces string
+	// RateLimitOrders, when set, answers every new order with a rate limit
+	// and this Retry-After.
+	RateLimitOrders time.Duration
 }
 
 // Pebble is a running server.
@@ -55,12 +59,18 @@ type Pebble struct {
 	contactUpdates  atomic.Int32
 	refusedReplaces atomic.Int32
 	ordersPlaced    atomic.Int32
+	ordersLimited   atomic.Int32
 }
 
 // RefusedReplaces counts new orders refused for naming a certificate they
 // replace.
 func (p *Pebble) RefusedReplaces() int {
 	return int(p.refusedReplaces.Load())
+}
+
+// OrdersLimited counts new orders refused with a rate limit.
+func (p *Pebble) OrdersLimited() int {
+	return int(p.ordersLimited.Load())
 }
 
 // OrdersPlaced counts new orders the server accepted.
@@ -111,6 +121,14 @@ func Start(t testing.TB, opts Options) *Pebble {
 				w.Header().Set("Content-Type", "application/problem+json")
 				w.WriteHeader(http.StatusInternalServerError)
 				_ = json.NewEncoder(w).Encode(map[string]any{"type": opts.RefuseReplaces, "detail": "refused by the test", "status": http.StatusInternalServerError})
+				return
+			}
+			if opts.RateLimitOrders > 0 {
+				p.ordersLimited.Add(1)
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.Header().Set("Retry-After", strconv.Itoa(int(opts.RateLimitOrders.Seconds())))
+				w.WriteHeader(http.StatusTooManyRequests)
+				_ = json.NewEncoder(w).Encode(map[string]any{"type": "urn:ietf:params:acme:error:rateLimited", "detail": "too many orders"})
 				return
 			}
 			rec := httptest.NewRecorder()

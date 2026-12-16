@@ -107,7 +107,7 @@ func newClient(a *Account, wrap ...func(http.RoundTripper) http.RoundTripper) (*
 	}
 	cfg := lego.NewConfig(u)
 	cfg.CADirURL = a.DirectoryURL
-	cfg.HTTPClient = a.Network.HTTPClient(a.CABundle)
+	cfg.HTTPClient = acmeHTTPClient(a)
 	for _, w := range wrap {
 		cfg.HTTPClient.Transport = w(cfg.HTTPClient.Transport)
 	}
